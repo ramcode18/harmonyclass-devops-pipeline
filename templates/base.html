@@ -1,0 +1,53 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111a33">
+  <title>{% block title %}HarmonyClass{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'music_tutor/app.css' %}">
+  <link rel="stylesheet" href="{% static 'music_tutor/feedback.css' %}">
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="{% url 'home' %}"><span class="brand-mark">♫</span> HarmonyClass</a>
+    <button class="menu-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false">☰</button>
+    <nav class="navigation" aria-label="Main navigation">
+      {% if user.is_authenticated %}
+        <a href="{% url 'dashboard' %}">Dashboard</a>
+        <a href="{% url 'classes' %}">Classes</a>
+        <a href="{% url 'materials' %}">Materials</a>
+        <a href="{% url 'exercises' %}">Exercises</a>
+        <a href="{% url 'progress' %}">Progress</a>
+        {% if user.is_staff %}<a href="{% url 'admin:index' %}">Admin</a>{% endif %}
+        <span class="nav-user">{{ user.get_full_name|default:user.username }}</span>
+        <form action="{% url 'logout' %}" method="post" class="inline-form">{% csrf_token %}<button class="nav-logout" type="submit">Sign out</button></form>
+      {% else %}
+        <a href="{% url 'login' %}">Sign in</a>
+        <a class="nav-cta" href="{% url 'signup' %}">Get started</a>
+      {% endif %}
+    </nav>
+  </header>
+  <main class="page">
+    {% if messages %}
+      <div class="messages" aria-live="polite">
+        {% for message in messages %}<div class="message {{ message.tags }}">{{ message }}</div>{% endfor %}
+      </div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="footer"><span>HarmonyClass</span><span>Learn by listening. Grow by singing.</span></footer>
+  <script>
+    const menuToggle = document.querySelector(".menu-toggle");
+    const navigation = document.querySelector(".navigation");
+    menuToggle?.addEventListener("click", () => {
+      const expanded = menuToggle.getAttribute("aria-expanded") === "true";
+      menuToggle.setAttribute("aria-expanded", String(!expanded));
+      navigation.classList.toggle("navigation-open", !expanded);
+    });
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

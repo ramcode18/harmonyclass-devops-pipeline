@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}{{ assignment.exercise.title }} — HarmonyClass{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'dashboard' %}">← Dashboard</a>
+<section class="assignment-layout"><div>
+  <div class="panel assignment-instructions"><p class="eyebrow">{{ assignment.exercise.get_area_display }} practice</p><h1>{{ assignment.exercise.title }}</h1><p class="muted">Due {{ assignment.due_date|date:"F j, Y"|default:"whenever you're ready" }}</p><div class="prose">{{ assignment.exercise.instructions|linebreaks }}</div>
+    {% if assignment.exercise.expected_notes %}<h3>Listen for these notes</h3><div class="note-chips">{% for note in assignment.exercise.expected_notes %}<span>{{ note }}</span>{% endfor %}</div>{% endif %}
+    {% if assignment.exercise.reference_audio %}<div class="audio-block"><span class="eyebrow">Teacher demonstration</span><audio controls preload="none" src="{% url 'exercise-audio' assignment.exercise.pk %}">Your browser does not support audio.</audio></div>{% endif %}
+  </div>
+  {% if submission %}
+  <div class="panel analysis-panel"><div class="panel-heading"><div><p class="eyebrow">Practice recording</p><h2>Your submission</h2></div><span class="status-pill {% if submission.reviewed_at %}status-done{% else %}status-pending{% endif %}">{% if submission.reviewed_at %}Reviewed{% else %}Awaiting review{% endif %}</span></div><audio controls preload="none" src="{% url 'submission-audio' submission.pk %}">Your browser does not support audio.</audio><small class="muted">Submitted {{ submission.submitted_at|date:"M j, Y · g:i a" }}</small>
+    {% if submission.analysis %}<div class="ai-feedback"><span class="ai-badge">AI practice notes</span><p>{{ submission.analysis.feedback }}</p>
+      {% if submission.analysis.pitch_accuracy != None %}<div class="analysis-stats"><span><b>{{ submission.analysis.pitch_accuracy }}%</b><small>note match</small></span><span><b>{{ submission.analysis.pitch_stability_cents }}¢</b><small>pitch variation</small></span><span><b>{{ submission.analysis.rhythm_attacks }}</b><small>detected attacks</small></span></div>{% endif %}
+      {% if submission.analysis.rhythm_accuracy != None %}<div class="analysis-stats"><span><b>{{ submission.analysis.rhythm_accuracy }}%</b><small>rhythm match</small></span><span><b>{{ submission.analysis.rhythm_deviation_ms }} ms</b><small>timing variation</small></span></div>{% endif %}
+      {% if submission.analysis.note_results %}<div class="note-results">{% for result in submission.analysis.note_results %}<span class="{% if result.correct %}note-correct{% else %}note-incorrect{% endif %}">{{ result.expected }} <b>→</b> {{ result.detected }}{% if result.correct %} ✓{% else %} · practise{% endif %}</span>{% endfor %}</div>{% endif %}
+      {% if submission.analysis.detected_notes %}<div class="detected-line"><small>Detected notes</small><span>{% for note in submission.analysis.detected_notes %}{{ note }}{% if not forloop.last %} · {% endif %}{% endfor %}</span></div>{% endif %}
+      {% if submission.analysis.recommendation %}<div class="recommendation"><b>Try next</b><p>{{ submission.analysis.recommendation }}</p></div>{% endif %}
+      <small class="disclaimer">Automated pitch feedback is a practice aid, not a complete assessment of singing or musical expression.</small></div>{% endif %}
+    {% if submission.teacher_feedback %}<div class="teacher-feedback"><p class="eyebrow">A note from your teacher</p><p>{{ submission.teacher_feedback|linebreaksbr }}</p><small>Reviewed {{ submission.reviewed_at|date:"M j, Y" }}</small></div>{% endif %}
+  </div>
+  {% if recommendations %}<div class="panel recommendation-list"><p class="eyebrow">Suggested next practice</p>{% for suggested in recommendations %}<a class="list-row" href="{% url 'assignment-detail' suggested.pk %}"><span class="row-main"><b>{{ suggested.exercise.title }}</b><small>{{ suggested.exercise.get_area_display }}</small></span><span class="row-arrow">→</span></a>{% endfor %}</div>{% endif %}
+  {% endif %}
+</div>
+<aside class="panel recording-panel">{% if role == "student" %}<p class="eyebrow">Your turn</p><h2>Record your practice</h2><p class="muted">Find a quiet spot, take a breath and sing when you feel ready. Your recording is only shared with you and your teacher.</p>
+  <div class="recording-controls"><button type="button" class="record-button" id="record-start"><span>●</span> Start recording</button><button type="button" class="button button-quiet" id="record-stop" disabled>Stop</button></div><p class="recording-status" id="recording-status" aria-live="polite">Microphone permission is requested only when you start.</p><audio id="recording-preview" controls hidden></audio>
+  <form method="post" enctype="multipart/form-data" class="upload-form" id="submission-form">{% csrf_token %}<div class="upload-divider"><span>or upload a recording</span></div><label class="upload-label" for="audio-file">Choose an audio file</label>{{ form.audio }}{% for error in form.audio.errors %}<span class="field-error">{{ error }}</span>{% endfor %}<div class="file-name" id="file-name">WAV, MP3, OGG, WebM, M4A or FLAC · up to 20 MB</div><button class="button button-primary button-full" type="submit" id="submit-recording">Submit recording <span>→</span></button></form>
+  <div class="privacy-note"><span>♧</span> Your teacher will listen and add personal feedback. AI notes are guidance, not a grade.</div>
+{% else %}<p class="eyebrow">Student recording</p><h2>{{ assignment.student.get_full_name|default:assignment.student.username }}</h2><p class="muted">Assigned {{ assignment.created_at|date:"M j, Y" }}</p>{% if submission %}<a class="button button-quiet button-full" href="{% url 'submission-audio' submission.pk %}">Open recording</a><div class="teacher-review"><p class="eyebrow">Your feedback</p><form method="post" action="{% url 'submission-feedback' submission.pk %}" class="form-stack">{% csrf_token %}<label for="id_teacher_feedback">Written feedback</label><textarea name="teacher_feedback" id="id_teacher_feedback" rows="5" required>{{ submission.teacher_feedback }}</textarea><button class="button button-primary" type="submit">Save feedback <span>→</span></button></form></div>{% else %}<div class="empty-state">The student has not submitted a recording yet.</div>{% endif %}{% endif %}</aside></section>
+{% endblock %}
+{% block scripts %}{% if role == "student" %}<script>
+(() => {
+  const form = document.getElementById("submission-form");
+  const start = document.getElementById("record-start");
+  const stop = document.getElementById("record-stop");
+  const status = document.getElementById("recording-status");
+  const preview = document.getElementById("recording-preview");
+  const fileInput = document.getElementById("audio-file");
+  const fileName = document.getElementById("file-name");
+  let recorder;
+  let stream;
+  let chunks = [];
+  let recordedFile = null;
+  const toWav = audioBuffer => {
+    const sampleRate = audioBuffer.sampleRate;
+    const samples = new Float32Array(audioBuffer.length);
+    for (let channel = 0; channel < audioBuffer.numberOfChannels; channel++) {
+      const channelData = audioBuffer.getChannelData(channel);
+      for (let index = 0; index < samples.length; index++) samples[index] += channelData[index] / audioBuffer.numberOfChannels;
+    }
+    const dataSize = samples.length * 2;
+    const wav = new ArrayBuffer(44 + dataSize);
+    const view = new DataView(wav);
+    const writeString = (offset, value) => [...value].forEach((character, index) => view.setUint8(offset + index, character.charCodeAt(0)));
+    writeString(0, "RIFF");
+    view.setUint32(4, 36 + dataSize, true);
+    writeString(8, "WAVE");
+    writeString(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeString(36, "data");
+    view.setUint32(40, dataSize, true);
+    for (let index = 0; index < samples.length; index++) {
+      const sample = Math.max(-1, Math.min(1, samples[index]));
+      view.setInt16(44 + index * 2, sample < 0 ? sample * 32768 : sample * 32767, true);
+    }
+    return new Blob([wav], { type: "audio/wav" });
+  };
+  fileInput.addEventListener("change", () => {
+    recordedFile = null;
+    fileName.textContent = fileInput.files[0]?.name || "WAV, MP3, OGG, WebM, M4A or FLAC · up to 20 MB";
+  });
+  start.addEventListener("click", async () => {
+    try {
+      if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+        throw new Error("Microphone recording is not supported in this browser.");
+      }
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      fileInput.value = "";
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "";
+      recorder = new MediaRecorder(stream, mimeType ? { mimeType } : {});
+      chunks = [];
+      recorder.addEventListener("dataavailable", event => { if (event.data.size) chunks.push(event.data); });
+      recorder.addEventListener("stop", async () => {
+        try {
+          const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (!AudioContextClass) throw new Error("Audio decoding is not supported in this browser.");
+          const audioContext = new AudioContextClass();
+          const audioBuffer = await audioContext.decodeAudioData(await blob.arrayBuffer());
+          await audioContext.close();
+          const wavBlob = toWav(audioBuffer);
+          recordedFile = new File([wavBlob], "harmony-practice.wav", { type: "audio/wav" });
+          preview.src = URL.createObjectURL(wavBlob);
+          preview.hidden = false;
+          fileName.textContent = "Recorded audio is ready to submit.";
+          status.textContent = "Recording ready. Listen back, then submit when you're happy.";
+        } catch (error) {
+          status.textContent = `The recording could not be prepared: ${error.message}`;
+        } finally {
+          stream.getTracks().forEach(track => track.stop());
+          start.disabled = false;
+        }
+      });
+      recorder.start();
+      start.disabled = true;
+      stop.disabled = false;
+      status.textContent = "Recording… sing steadily and take your time.";
+    } catch (error) {
+      status.textContent = error.name === "NotAllowedError" ? "Microphone access was not allowed. You can upload an audio file instead." : `${error.message || "Microphone recording is unavailable."} You can upload an audio file instead.`;
+    }
+  });
+  stop.addEventListener("click", () => {
+    if (recorder?.state === "recording") recorder.stop();
+    stop.disabled = true;
+  });
+  form.addEventListener("submit", event => {
+    if (recordedFile && !fileInput.files.length) {
+      const transfer = new DataTransfer();
+      transfer.items.add(recordedFile);
+      fileInput.files = transfer.files;
+    }
+    if (!fileInput.files.length) {
+      event.preventDefault();
+      status.textContent = "Record a take or choose an audio file before submitting.";
+      fileInput.focus();
+    } else {
+      document.getElementById("submit-recording").disabled = true;
+      document.getElementById("submit-recording").textContent = "Uploading and analysing…";
+    }
+  });
+})();
+</script>{% endif %}{% endblock %}
