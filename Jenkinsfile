@@ -14,33 +14,29 @@ pipeline {
             }
         }
 
-stage('Install Dependencies') {
-    steps {
-        sh '''
-            python3 -m venv .venv
-            .venv/bin/python -m pip install --upgrade pip
-            .venv/bin/python -m pip install \
-                --default-timeout=300 \
-                --retries=10 \
-                -r requirements.txt
-        '''
-    }
-}
-
-
-
-
-        stage('Run Checks and Tests') {
-            steps {
-                sh 'python3 manage.py check'
-                sh 'python3 manage.py test'
-            }
-        }
-
         stage('Build Docker Image') {
             steps {
                 sh 'docker build -t harmonyclass:${BUILD_NUMBER} .'
                 sh 'docker tag harmonyclass:${BUILD_NUMBER} harmonyclass:latest'
+            }
+        }
+
+        stage('Run Checks and Tests') {
+            steps {
+                sh '''
+                    docker run --rm \
+                        -e DJANGO_DEBUG="${DJANGO_DEBUG}" \
+                        -e DJANGO_SECRET_KEY="${DJANGO_SECRET_KEY}" \
+                        "harmonyclass:${BUILD_NUMBER}" \
+                        python manage.py check
+                '''
+                sh '''
+                    docker run --rm \
+                        -e DJANGO_DEBUG="${DJANGO_DEBUG}" \
+                        -e DJANGO_SECRET_KEY="${DJANGO_SECRET_KEY}" \
+                        "harmonyclass:${BUILD_NUMBER}" \
+                        python manage.py test
+                '''
             }
         }
 
