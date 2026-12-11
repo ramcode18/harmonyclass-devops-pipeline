@@ -14,11 +14,21 @@ pipeline {
             }
         }
 
-        stage('Install Dependencies') {
-            steps {
-                sh 'python3 -m pip install -r requirements.txt'
-            }
-        }
+stage('Install Dependencies') {
+    steps {
+        sh '''
+            python3 -m venv .venv
+            .venv/bin/python -m pip install --upgrade pip
+            .venv/bin/python -m pip install \
+                --default-timeout=300 \
+                --retries=10 \
+                -r requirements.txt
+        '''
+    }
+}
+
+
+
 
         stage('Run Checks and Tests') {
             steps {
