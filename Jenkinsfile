@@ -40,35 +40,34 @@ pipeline {
             }
         }
 
-        stage('Deploy Application') {
-            steps {
-                sh 'docker compose up -d --build'
-            }
-        }
-
-        stage('Verify Deployment') {
-            steps {
-                sh '''
-                    for i in $(seq 1 30); do
-                        if curl -fsS "http://localhost:${HARMONY_PORT}/health/"; then
-                            echo "Application is healthy"
-                            exit 0
-                        fi
-                        sleep 3
-                    done
-                    echo "Application health check failed"
-                    exit 1
-                '''
-            }
-        }
-    }
-
-    post {
-        success {
-            echo 'HarmonyClass CI/CD completed successfully.'
-        }
-        failure {
-            echo 'HarmonyClass CI/CD failed. Deployment stops when checks or tests fail.'
-        }
+stage('Deploy Application') {
+    steps {
+        sh 'docker compose up -d --build'
     }
 }
+
+stage('Verify Deployment') {
+    steps {
+        sh '''
+            echo "Checking HarmonyClass deployment..."
+
+            for i in $(seq 1 30); do
+                if curl -fsS \
+                    -H "Host: localhost" \
+                    "http://host.docker.internal:${HARMONY_PORT}/health/"; then
+
+                    echo ""
+                    echo "Application is healthy!"
+                    exit 0
+                fi
+
+                echo "Waiting for application..."
+                sleep 3
+            done
+
+            echo "Application health check failed"
+            exit 1
+        '''
+    }
+}
+
