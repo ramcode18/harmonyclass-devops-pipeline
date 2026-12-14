@@ -7,3 +7,6 @@ __pycache__/
 db.sqlite3
 media/
 staticfiles/
+.neon
+node_modules/
+.env.neon

@@ -1,6 +1,7 @@
 
 import os
 from pathlib import Path
+from urllib.parse import urlparse, unquote, parse_qs
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -118,11 +119,48 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 # =====================================================
 # DATABASE CONFIGURATION
-# SQLite: Local development
-# PostgreSQL: Docker and Neon production
+# Neon: DATABASE_URL
+# Docker: POSTGRES_* variables
+# Local development: SQLite
 # =====================================================
 
-if os.environ.get("DB_ENGINE") == "postgres":
+database_url = os.environ.get("DATABASE_URL")
+
+if database_url:
+
+    parsed_url = urlparse(database_url)
+
+    query_options = parse_qs(parsed_url.query)
+
+    if parsed_url.scheme not in ("postgres", "postgresql"):
+        raise ValueError("DATABASE_URL must use PostgreSQL.")
+
+    DATABASES = {
+        "default": {
+            "ENGINE": "django_prometheus.db.backends.postgresql",
+
+            "NAME": unquote(parsed_url.path.lstrip("/")),
+
+            "USER": unquote(parsed_url.username or ""),
+
+            "PASSWORD": unquote(parsed_url.password or ""),
+
+            "HOST": parsed_url.hostname,
+
+            "PORT": str(parsed_url.port or 5432),
+
+            "CONN_MAX_AGE": 60,
+
+            "OPTIONS": {
+                "sslmode": query_options.get(
+                    "sslmode",
+                    ["require"]
+                )[0],
+            },
+        }
+    }
+
+elif os.environ.get("DB_ENGINE") == "postgres":
 
     DATABASES = {
         "default": {
