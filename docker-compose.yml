@@ -45,7 +45,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
-
   prometheus:
     image: prom/prometheus:v3.2.1
     container_name: harmony-prometheus
@@ -53,7 +52,7 @@ services:
     ports:
       - "9090:9090"
     volumes:
-      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - /var/lib/docker/volumes/jenkins_home/_data/workspace/harmonyclass/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - harmony_prometheus:/prometheus
     depends_on:
       - web
@@ -71,7 +70,6 @@ services:
       - /sys:/sys:ro
       - /var/lib/docker:/var/lib/docker:ro
       - /dev/disk:/dev/disk:ro
-
   grafana:
     image: grafana/grafana:11.5.2
     container_name: harmony-grafana
@@ -84,7 +82,7 @@ services:
       GF_USERS_ALLOW_SIGN_UP: "false"
     volumes:
       - harmony_grafana:/var/lib/grafana
-      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - /var/lib/docker/volumes/jenkins_home/_data/workspace/harmonyclass/grafana/provisioning:/etc/grafana/provisioning:ro
     depends_on:
       - prometheus
 
